@@ -1,0 +1,50 @@
+{
+  "DonationBundles": {
+    "TableName": "blanket-run-bundles",
+    "KeySchema": [
+      { "AttributeName": "bundleId", "KeyType": "HASH" }
+    ],
+    "AttributeDefinitions": [
+      { "AttributeName": "bundleId", "AttributeType": "S" },
+      { "AttributeName": "status", "AttributeType": "S" },
+      { "AttributeName": "itemType", "AttributeType": "S" }
+    ],
+    "GlobalSecondaryIndexes": [
+      {
+        "IndexName": "status-itemType-index",
+        "KeySchema": [
+          { "AttributeName": "status", "KeyType": "HASH" },
+          { "AttributeName": "itemType", "KeyType": "RANGE" }
+        ],
+        "Projection": { "ProjectionType": "ALL" },
+        "ProvisionedThroughput": { "ReadCapacityUnits": 5, "WriteCapacityUnits": 5 }
+      }
+    ],
+    "BillingMode": "PROVISIONED",
+    "ProvisionedThroughput": { "ReadCapacityUnits": 5, "WriteCapacityUnits": 5 }
+  },
+  "ShelterRequests": {
+    "TableName": "blanket-run-requests",
+    "KeySchema": [
+      { "AttributeName": "shelterId", "KeyType": "HASH" }
+    ],
+    "AttributeDefinitions": [
+      { "AttributeName": "shelterId", "AttributeType": "S" },
+      { "AttributeName": "urgency", "AttributeType": "S" },
+      { "AttributeName": "status", "AttributeType": "S" }
+    ],
+    "GlobalSecondaryIndexes": [
+      {
+        "IndexName": "urgency-status-index",
+        "KeySchema": [
+          { "AttributeName": "urgency", "KeyType": "HASH" },
+          { "AttributeName": "status", "KeyType": "RANGE" }
+        ],
+        "Projection": { "ProjectionType": "ALL" },
+        "ProvisionedThroughput": { "ReadCapacityUnits": 5, "WriteCapacityUnits": 5 }
+      }
+    ],
+    "BillingMode": "PROVISIONED",
+    "ProvisionedThroughput": { "ReadCapacityUnits": 5, "WriteCapacityUnits": 5 }
+  }
+}

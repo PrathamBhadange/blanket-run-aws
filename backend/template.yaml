@@ -1,0 +1,305 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Blanket Run - AWS Winter Hacks 2026 Backend
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        APP_REGION: us-east-1
+        DYNAMODB_TABLE_NAME: !Ref BundlesTable
+        NODE_ENV: production
+        LOG_LEVEL: info
+    Architectures:
+      - arm64
+    Tracing: Active
+
+  Api:
+    Cors:
+      AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+      AllowHeaders: "'Content-Type,Authorization'"
+      AllowOrigin: "'*'"
+      MaxAge: "'86400'"
+
+Parameters:
+  StageName:
+    Type: String
+    Default: Prod
+    Description: API Gateway stage name
+
+Resources:
+  BundlesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: blanket-run-bundles
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: bundleId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: itemType
+          AttributeType: S
+      KeySchema:
+        - AttributeName: bundleId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: status-itemType-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: itemType
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+
+  RequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: blanket-run-requests
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: shelterId
+          AttributeType: S
+        - AttributeName: urgency
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shelterId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: urgency-status-index
+          KeySchema:
+            - AttributeName: urgency
+              KeyType: HASH
+            - AttributeName: status
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: blanket-run-lambda-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+      Policies:
+        - PolicyName: DynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:BatchGetItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:TransactWriteItems
+                  - dynamodb:TransactGetItems
+                  - dynamodb:ConditionCheckItem
+                Resource:
+                  - !GetAtt BundlesTable.Arn
+                  - !GetAtt BundlesTable.Arn
+                  - !Sub "${BundlesTable.Arn}/index/status-itemType-index"
+                  - !GetAtt RequestsTable.Arn
+                  - !GetAtt RequestsTable.Arn
+                  - !Sub "${RequestsTable.Arn}/index/urgency-status-index"
+
+  GetBundlesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-get-bundles
+      Handler: src/index.getBundlesHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        GetBundles:
+          Type: Api
+          Properties:
+            Path: /bundles
+            Method: get
+            RestApiId: !Ref ApiGateway
+      Environment:
+        Variables:
+          REQUESTS_TABLE_NAME: !Ref RequestsTable
+
+  CreateBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-create-bundle
+      Handler: src/index.createBundleHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        CreateBundle:
+          Type: Api
+          Properties:
+            Path: /bundles
+            Method: post
+            RestApiId: !Ref ApiGateway
+
+  ClaimBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-claim-bundle
+      Handler: src/index.claimBundleHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        ClaimBundle:
+          Type: Api
+          Properties:
+            Path: /bundles/{bundleId}/claim
+            Method: post
+            RestApiId: !Ref ApiGateway
+
+  DeliverBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-deliver-bundle
+      Handler: src/index.deliverBundleHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        DeliverBundle:
+          Type: Api
+          Properties:
+            Path: /bundles/{bundleId}/deliver
+            Method: post
+            RestApiId: !Ref ApiGateway
+
+  ReleaseBundleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-release-bundle
+      Handler: src/index.releaseBundleHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        ReleaseBundle:
+          Type: Api
+          Properties:
+            Path: /bundles/{bundleId}/release
+            Method: post
+            RestApiId: !Ref ApiGateway
+
+  SheltersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-shelters
+      Handler: src/index.getSheltersHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        GetShelters:
+          Type: Api
+          Properties:
+            Path: /shelters
+            Method: get
+            RestApiId: !Ref ApiGateway
+        GetShelter:
+          Type: Api
+          Properties:
+            Path: /shelters/{shelterId}
+            Method: get
+            RestApiId: !Ref ApiGateway
+        CreateShelter:
+          Type: Api
+          Properties:
+            Path: /shelters
+            Method: post
+            RestApiId: !Ref ApiGateway
+      Environment:
+        Variables:
+          REQUESTS_TABLE_NAME: !Ref RequestsTable
+
+  UpdateShelterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-update-shelter
+      Handler: src/index.updateShelterHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        UpdateShelter:
+          Type: Api
+          Properties:
+            Path: /shelters/{shelterId}
+            Method: patch
+            RestApiId: !Ref ApiGateway
+      Environment:
+        Variables:
+          REQUESTS_TABLE_NAME: !Ref RequestsTable
+
+  HelloFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: blanket-run-hello
+      Handler: src/handlers/hello.helloHandler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      CodeUri: .
+      Events:
+        Hello:
+          Type: Api
+          Properties:
+            Path: /hello
+            Method: get
+            RestApiId: !Ref ApiGateway
+
+  ApiGateway:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: blanket-run-api
+      StageName: !Ref StageName
+      Cors:
+        AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+        MaxAge: "'86400'"
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${ApiGateway}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/"
+    Export:
+      Name: blanket-run-api-url
+
+  BundlesTableName:
+    Description: Donation Bundles DynamoDB table name
+    Value: !Ref BundlesTable
+    Export:
+      Name: blanket-run-bundles-table
+
+  RequestsTableName:
+    Description: Shelter Requests DynamoDB table name
+    Value: !Ref RequestsTable
+    Export:
+      Name: blanket-run-requests-table

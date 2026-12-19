@@ -72,7 +72,12 @@ export const deliverBundleHandler = async (event) => {
       ]
     }));
 
-    return ok({ bundleId, shelterId, deliveredQty: bundle.quantity, newFulfilledQty: newFulfilled, shelterStatus: newStatus });
+    // Fetch and return the full updated bundle (consistent with claim/release)
+    const updatedBundleResult = await docClient.send(new GetCommand({
+      TableName: BUNDLES_TABLE,
+      Key: { bundleId }
+    }));
+    return ok(updatedBundleResult.Item);
   } catch (err) {
     console.error("deliverBundle error:", err);
     if (err.name === "TransactionCanceledException") {
